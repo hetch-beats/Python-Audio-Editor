@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EQ Plugins Suite Prototype</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .modal {
+            display: none; /* Hidden by default */
+        }
+        .modal.is-open {
+            display: flex; /* Show when open */
+        }
+        .knob-label {
+            min-width: 100px;
+        }
+        #waveform-canvas {
+            cursor: text;
+        }
+        #playhead {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 2px;
+            height: 100%;
+            background-color: rgba(239, 68, 68, 0.8); /* red-500 */
+            pointer-events: none;
+            display: none;
+        }
+        /* Custom Scrollbar */
+        #scrollbar-container {
+            width: 100%;
+            overflow-x: auto;
+            background: #e5e7eb;
+            border-radius: 4px;
+        }
+        #scrollbar-content {
+            height: 10px;
+        }
+        /* Hide default scrollbar */
+        #scrollbar-container::-webkit-scrollbar {
+            display: none;
+        }
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+        .slider-value {
+            min-width: 45px;
+            text-align: left;
+            font-family: monospace;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div id="app" class="container mx-auto p-4 md:p-8">
+
+        <header class="mb-6">
+            <h1 class="text-4xl font-bold text-gray-700">EQ Plugins Suite Prototype</h1>
+            <!-- <p class="text-gray-500">An enhanced prototype for audio editing in the browser.</p> -->
+        </header>
+
+        <!-- Main Controls -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+            <div class="bg-white p-4 rounded-lg shadow-md flex flex-wrap items-center gap-4">
+                <div>
+                    <label for="audio-file-input" class="cursor-pointer bg-blue-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-blue-600 transition-colors">
+                        Import Audio
+                    </label>
+                    <input type="file" id="audio-file-input" class="hidden" accept="audio/*">
+                </div>
+                <button id="export-button" class="bg-green-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-green-600 transition-colors disabled:bg-gray-400" disabled>Export WAV</button>
+                <span id="file-name" class="text-gray-600 italic">No file loaded.</span>
+                 <div id="loading-spinner" class="hidden w-6 h-6 border-4 border-blue-500 border-dashed rounded-full animate-spin"></div>
+            </div>
+
+            <!-- Transport & View Controls -->
+            <div class="bg-white p-4 rounded-lg shadow-md flex flex-wrap items-center gap-4 justify-between">
+                 <div class="flex items-center gap-2">
+                    <button id="play-btn" class="playback-btn">Play</button>
+                    <button id="pause-btn" class="playback-btn">Pause</button>
+                    <button id="stop-btn" class="playback-btn">Stop</button>
+                 </div>
+                 <div class="flex items-center gap-2">
+                    <span class="font-semibold text-gray-600">Zoom:</span>
+                    <button id="zoom-in-btn" class="view-btn">+</button>
+                    <button id="zoom-out-btn" class="view-btn">-</button>
+                    <button id="zoom-fit-btn" class="view-btn">Fit</button>
+                 </div>
+                 <div class="flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" class="bi bi-volume-up-fill" viewBox="0 0 16 16"><path d="M11.536 14.01A8.47 8.47 0 0 0 14.026 8a8.47 8.47 0 0 0-2.49-6.01l-.708.707A7.48 7.48 0 0 1 13.025 8c0 2.071-.84 3.946-2.197 5.303z"/><path d="M10.121 12.596A6.48 6.48 0 0 0 12.025 8a6.48 6.48 0 0 0-1.904-4.596l-.707.707A5.48 5.48 0 0 1 11.025 8a5.48 5.48 0 0 1-1.61 3.89z"/><path d="M8.707 11.182A4.5 4.5 0 0 0 10.025 8a4.5 4.5 0 0 0-1.318-3.182L8 5.525A3.5 3.5 0 0 1 9.025 8 3.5 3.5 0 0 1 8 10.475zM6.717 3.55A.5.5 0 0 1 7 4v8a.5.5 0 0 1-.812.39L3.825 10.5H1.5A.5.5 0 0 1 1 10V6a.5.5 0 0 1 .5-.5h2.325l2.363-1.89a.5.5 0 0 1 .529-.06z"/></svg>
+                    <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="1" class="w-24">
+                 </div>
+            </div>
+        </div>
+        
+        <!-- Toolbars -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+            <div class="bg-white p-4 rounded-lg shadow-md">
+                <h3 class="font-bold mb-3 border-b pb-2 text-gray-600">Editing Tools</h3>
+                <div id="edit-toolbar" class="flex flex-wrap gap-2">
+                    <button data-action="undo" class="edit-btn">Undo</button>
+                    <button data-action="redo" class="edit-btn">Redo</button>
+                    <button data-action="cut" class="edit-btn">Cut</button>
+                    <button data-action="copy" class="edit-btn">Copy</button>
+                    <button data-action="paste" class="edit-btn">Paste</button>
+                    <button data-action="delete" class="edit-btn">Delete</button>
+                    <button data-action="split" class="edit-btn">Split</button>
+                    <button data-action="clear-selection" class="edit-btn">Clear Selection</button>
+                </div>
+            </div>
+            
+            <div class="bg-white p-4 rounded-lg shadow-md">
+                <h3 class="font-bold mb-3 border-b pb-2 text-gray-600">Audio Effects</h3>
+                <div class="flex flex-wrap gap-2">
+                    <button id="eq-btn" class="effect-btn">6-Band EQ</button>
+                    <button id="reverb-btn" class="effect-btn">Reverb</button>
+                    <button id="flanger-btn" class="effect-btn">Flanger</button>
+                    <button id="chorus-btn" class="effect-btn">Chorus</button>
+                    <button id="autotune-btn" class="effect-btn">Autotune</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Waveform Display -->
+        <div class="bg-white p-4 rounded-lg shadow-md">
+            <h3 class="font-bold mb-3 text-gray-600">Waveform View</h3>
+            <div id="waveform-container" class="w-full h-48 bg-gray-200 rounded-md overflow-hidden relative">
+                 <canvas id="waveform-canvas"></canvas>
+                 <div id="playhead"></div>
+            </div>
+            <div id="scrollbar-container" class="mt-2">
+                <div id="scrollbar-content"></div>
+            </div>
+            <div id="info-bar" class="text-sm text-gray-600 mt-2 text-center">Duration: 0.00s | Selection: 0.00s - 0.00s</div>
+        </div>
+    </div>
+
+    <!-- Modals (EQ, Reverb, Flanger, Custom Alert) -->
+    <div id="eq-modal" class="modal fixed inset-0 bg-black bg-opacity-50 items-center justify-center z-50">
+        <div class="bg-white rounded-lg shadow-xl p-8 w-full max-w-2xl">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-2xl font-bold">6-Band Equalizer</h2>
+                <div>
+                    <label for="eq-preset" class="mr-2">Presets:</label>
+                    <select id="eq-preset" class="p-2 border rounded"></select>
+                </div>
+            </div>
+            <div class="grid grid-cols-6 gap-4 text-center"></div>
+            <div class="mt-6 flex justify-end gap-4">
+                <button class="modal-cancel bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg hover:bg-gray-400">Cancel</button>
+                <button class="modal-apply bg-blue-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-blue-600">Apply</button>
+            </div>
+        </div>
+    </div>
+    <div id="reverb-modal" class="modal fixed inset-0 bg-black bg-opacity-50 items-center justify-center z-50">
+        <div class="bg-white rounded-lg shadow-xl p-8 w-full max-w-md">
+            <h2 class="text-2xl font-bold mb-4">Reverb</h2>
+            <div class="space-y-4">
+                <div>
+                    <label for="reverb-preset" class="block mb-2">Presets</label>
+                    <select id="reverb-preset" class="w-full p-2 border rounded">
+                        <option value="custom">Custom</option>
+                        <option value="small-room">Small Room</option>
+                        <option value="hall">Hall</option>
+                        <option value="cavern">Cavern</option>
+                        <option value="blur-pink">Blur Pink</option>
+                        <option value="church">Church</option>
+                        <option value="plate">Plate</option>
+                    </select>
+                </div>
+                <div class="slider-container">
+                    <label for="reverb-decay" class="knob-label">Decay (s)</label>
+                    <input id="reverb-decay" type="range" min="0.1" max="10" step="0.1" value="2" class="w-full">
+                    <span id="reverb-decay-value" class="slider-value">2.0</span>
+                </div>
+                <div class="slider-container">
+                    <label for="reverb-wet-dry" class="knob-label">Wet/Dry</label>
+                    <input id="reverb-wet-dry" type="range" min="0" max="1" step="0.01" value="0.5" class="w-full">
+                    <span id="reverb-wet-dry-value" class="slider-value">0.50</span>
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end gap-4">
+                <button class="modal-cancel bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg hover:bg-gray-400">Cancel</button>
+                <button class="modal-apply bg-blue-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-blue-600">Apply</button>
+            </div>
+        </div>
+    </div>
+    <div id="flanger-modal" class="modal fixed inset-0 bg-black bg-opacity-50 items-center justify-center z-50">
+        <div class="bg-white rounded-lg shadow-xl p-8 w-full max-w-md">
+            <h2 class="text-2xl font-bold mb-4">Flanger</h2>
+            <div class="space-y-4">
+                <div>
+                    <label for="flanger-preset" class="block mb-2">Presets</label>
+                    <select id="flanger-preset" class="w-full p-2 border rounded"></select>
+                </div>
+                <div class="slider-container">
+                    <label for="flanger-rate" class="knob-label">Rate (Hz)</label>
+                    <input id="flanger-rate" type="range" min="0.1" max="10" step="0.1" value="0.5" class="w-full">
+                    <span id="flanger-rate-value" class="slider-value">0.5</span>
+                </div>
+                <div class="slider-container">
+                    <label for="flanger-depth" class="knob-label">Depth (ms)</label>
+                    <input id="flanger-depth" type="range" min="1" max="10" step="0.1" value="3.0" class="w-full">
+                    <span id="flanger-depth-value" class="slider-value">3.0</span>
+                </div>
+                <div class="slider-container">
+                    <label for="flanger-feedback" class="knob-label">Feedback</label>
+                    <input id="flanger-feedback" type="range" min="0" max="0.95" step="0.01" value="0.5" class="w-full">
+                    <span id="flanger-feedback-value" class="slider-value">0.50</span>
+                </div>
+                <div class="slider-container">
+                    <label for="flanger-wet-dry" class="knob-label">Wet/Dry</label>
+                    <input id="flanger-wet-dry" type="range" min="0" max="1" step="0.01" value="0.5" class="w-full">
+                    <span id="flanger-wet-dry-value" class="slider-value">0.50</span>
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end gap-4">
+                <button class="modal-cancel bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg hover:bg-gray-400">Cancel</button>
+                <button class="modal-apply bg-blue-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-blue-600">Apply</button>
+            </div>
+        </div>
+    </div>
+     <div id="chorus-modal" class="modal fixed inset-0 bg-black bg-opacity-50 items-center justify-center z-50">
+        <div class="bg-white rounded-lg shadow-xl p-8 w-full max-w-md">
+            <h2 class="text-2xl font-bold mb-4">Chorus</h2>
+            <div class="space-y-4">
+                <div>
+                    <label for="chorus-preset" class="block mb-2">Presets</label>
+                    <select id="chorus-preset" class="w-full p-2 border rounded"></select>
+                </div>
+                <div class="slider-container">
+                    <label for="chorus-rate" class="knob-label">Rate (Hz)</label>
+                    <input id="chorus-rate" type="range" min="0.1" max="8" step="0.1" value="1.5" class="w-full">
+                    <span id="chorus-rate-value" class="slider-value">1.5</span>
+                </div>
+                <div class="slider-container">
+                    <label for="chorus-depth" class="knob-label">Depth (ms)</label>
+                    <input id="chorus-depth" type="range" min="1" max="20" step="0.1" value="4.0" class="w-full">
+                    <span id="chorus-depth-value" class="slider-value">4.0</span>
+                </div>
+                <div class="slider-container">
+                    <label for="chorus-mix" class="knob-label">Mix</label>
+                    <input id="chorus-mix" type="range" min="0" max="1" step="0.01" value="0.5" class="w-full">
+                    <span id="chorus-mix-value" class="slider-value">0.50</span>
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end gap-4">
+                <button class="modal-cancel bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg hover:bg-gray-400">Cancel</button>
+                <button class="modal-apply bg-blue-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-blue-600">Apply</button>
+            </div>
+        </div>
+    </div>
+     <div id="autotune-modal" class="modal fixed inset-0 bg-black bg-opacity-50 items-center justify-center z-50">
+        <div class="bg-white rounded-lg shadow-xl p-8 w-full max-w-md">
+            <h2 class="text-2xl font-bold mb-4">Autotune (Harmonizer)</h2>
+            <p class="text-sm text-gray-500 mb-4 -mt-2">Note: This is a simplified harmonizer effect.</p>
+            <div class="space-y-4">
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label for="autotune-key" class="block mb-2">Key</label>
+                        <select id="autotune-key" class="w-full p-2 border rounded"></select>
+                    </div>
+                    <div>
+                        <label for="autotune-scale" class="block mb-2">Scale</label>
+                        <select id="autotune-scale" class="w-full p-2 border rounded">
+                            <option value="major">Major</option>
+                            <option value="minor">Minor</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="slider-container">
+                    <label for="autotune-speed" class="knob-label">Speed (Hz)</label>
+                    <input id="autotune-speed" type="range" min="0.1" max="10" step="0.1" value="4" class="w-full">
+                    <span id="autotune-speed-value" class="slider-value">4.0</span>
+                </div>
+                <div class="slider-container">
+                    <label for="autotune-mix" class="knob-label">Mix</label>
+                    <input id="autotune-mix" type="range" min="0" max="1" step="0.01" value="0.5" class="w-full">
+                    <span id="autotune-mix-value" class="slider-value">0.50</span>
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end gap-4">
+                <button class="modal-cancel bg-gray-300 text-gray-800 font-bold py-2 px-4 rounded-lg hover:bg-gray-400">Cancel</button>
+                <button class="modal-apply bg-blue-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-blue-600">Apply</button>
+            </div>
+        </div>
+    </div>
+     <div id="alert-modal" class="modal fixed inset-0 bg-black bg-opacity-50 items-center justify-center z-50">
+        <div class="bg-white rounded-lg shadow-xl p-8 w-full max-w-sm text-center">
+            <h2 id="alert-title" class="text-xl font-bold mb-4">Alert</h2>
+            <p id="alert-message" class="mb-6">This is an alert message.</p>
+            <button id="alert-ok" class="bg-blue-500 text-white font-bold py-2 px-6 rounded-lg hover:bg-blue-600">OK</button>
+        </div>
+    </div>
+     <div id="confirm-modal" class="modal fixed inset-0 bg-black bg-opacity-50 items-center justify-center z-50">
+        <div class="bg-white rounded-lg shadow-xl p-8 w-full max-w-sm text-center">
+            <h2 id="confirm-title" class="text-xl font-bold mb-4">Confirmation</h2>
+            <p id="confirm-message" class="mb-6">Are you sure?</p>
+            <div class="flex justify-center gap-4">
+                <button id="confirm-cancel" class="bg-gray-300 text-gray-800 font-bold py-2 px-6 rounded-lg hover:bg-gray-400">Cancel</button>
+                <button id="confirm-ok" class="bg-red-500 text-white font-bold py-2 px-6 rounded-lg hover:bg-red-600">OK</button>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // --- Global State ---
+        const appState = {
+            audioContext: new (window.AudioContext || window.webkitAudioContext)(),
+            mainAudioBuffer: null,
+            clipboardBuffer: null,
+            selection: { start: null, end: null },
+            history: { stack: [], index: -1, limit: 20 },
+            playback: { source: null, gainNode: null, isPlaying: false, startTime: 0, startOffset: 0, animationFrame: null },
+            view: { startSample: 0, zoom: 1, handleSize: 8 },
+            interaction: { dragMode: 'none', isDragging: false }
+        };
+
+        // --- DOM Elements ---
+        const fileInput = document.getElementById('audio-file-input');
+        const exportBtn = document.getElementById('export-button');
+        const fileNameEl = document.getElementById('file-name');
+        const loadingSpinner = document.getElementById('loading-spinner');
+        const canvas = document.getElementById('waveform-canvas');
+        const ctx = canvas.getContext('2d');
+        const infoBar = document.getElementById('info-bar');
+        const playhead = document.getElementById('playhead');
+        const scrollbarContainer = document.getElementById('scrollbar-container');
+        const scrollbarContent = document.getElementById('scrollbar-content');
+
+        // --- Class Definitions for UI buttons ---
+        const btnBaseClasses = 'font-bold py-2 px-4 rounded-lg transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed';
+        document.querySelectorAll('.edit-btn').forEach(btn => btn.className = `bg-gray-200 text-gray-700 hover:bg-gray-300 ${btnBaseClasses}`);
+        document.querySelectorAll('.effect-btn').forEach(btn => btn.className = `bg-indigo-500 text-white hover:bg-indigo-600 ${btnBaseClasses}`);
+        document.querySelectorAll('.playback-btn').forEach(btn => btn.className = `bg-teal-500 text-white hover:bg-teal-600 ${btnBaseClasses}`);
+        document.querySelectorAll('.view-btn').forEach(btn => btn.className = `bg-gray-600 text-white w-8 h-8 rounded-full hover:bg-gray-700 ${btnBaseClasses}`);
+        
+        // --- Custom Modals ---
+        const alertModal = {
+            el: document.getElementById('alert-modal'),
+            title: document.getElementById('alert-title'),
+            msg: document.getElementById('alert-message'),
+            ok: document.getElementById('alert-ok'),
+            show(title, message) {
+                this.title.textContent = title; this.msg.textContent = message; this.el.classList.add('is-open');
+                return new Promise(resolve => { this.ok.onclick = () => { this.el.classList.remove('is-open'); resolve(); }; });
+            }
+        };
+        const confirmModal = {
+            el: document.getElementById('confirm-modal'),
+            title: document.getElementById('confirm-title'),
+            msg: document.getElementById('confirm-message'),
+            ok: document.getElementById('confirm-ok'), cancel: document.getElementById('confirm-cancel'),
+            show(title, message) {
+                this.title.textContent = title; this.msg.textContent = message; this.el.classList.add('is-open');
+                return new Promise(resolve => {
+                    this.ok.onclick = () => { this.el.classList.remove('is-open'); resolve(true); };
+                    this.cancel.onclick = () => { this.el.classList.remove('is-open'); resolve(false); };
+                });
+            }
+        };
+
+        // --- Initial UI State ---
+        const setUIEnabled = (enabled) => {
+            document.querySelectorAll('.edit-btn, .effect-btn, .playback-btn, #export-button, .view-btn').forEach(btn => btn.disabled = !enabled);
+            updateUndoRedoState();
+        };
+        setUIEnabled(false);
+        
+        // --- History Management (Undo/Redo) ---
+        function saveState() {
+            stopAudio();
+            const newBuffer = appState.audioContext.createBuffer(appState.mainAudioBuffer.numberOfChannels, appState.mainAudioBuffer.length, appState.mainAudioBuffer.sampleRate);
+            newBuffer.copyToChannel(appState.mainAudioBuffer.getChannelData(0), 0);
+            appState.history.stack.splice(appState.history.index + 1);
+            appState.history.stack.push(newBuffer);
+            if (appState.history.stack.length > appState.history.limit) { appState.history.stack.shift(); }
+            appState.history.index = appState.history.stack.length - 1;
+            updateUndoRedoState();
+        }
+        function undo() { if (appState.history.index > 0) { appState.history.index--; appState.mainAudioBuffer = appState.history.stack[appState.history.index]; updateAllVisuals(); } }
+        function redo() { if (appState.history.index < appState.history.stack.length - 1) { appState.history.index++; appState.mainAudioBuffer = appState.history.stack[appState.history.index]; updateAllVisuals(); } }
+        function updateUndoRedoState() {
+            document.querySelector('[data-action="undo"]').disabled = appState.history.index <= 0;
+            document.querySelector('[data-action="redo"]').disabled = appState.history.index >= appState.history.stack.length - 1;
+        }
+        function clearHistory() { appState.history.stack = []; appState.history.index = -1; }
+
+        // --- Audio Import ---
+        fileInput.addEventListener('change', async (event) => {
+            const file = event.target.files[0]; if (!file) return;
+            fileNameEl.textContent = `Loading: ${file.name}...`; loadingSpinner.classList.remove('hidden'); setUIEnabled(false);
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                await appState.audioContext.decodeAudioData(arrayBuffer, (decodedBuffer) => {
+                    appState.mainAudioBuffer = decodedBuffer.numberOfChannels > 1 ? convertToMono(decodedBuffer) : decodedBuffer;
+                    clearHistory(); saveState();
+                    fileNameEl.textContent = `Loaded: ${file.name}`;
+                    appState.view.zoom = 1;
+                    appState.view.startSample = 0;
+                    updateAllVisuals(); setUIEnabled(true);
+                });
+            } catch (error) { await alertModal.show('Error', `Could not decode audio file.`); fileNameEl.textContent = 'Failed to load file.'; } 
+            finally { loadingSpinner.classList.add('hidden'); }
+        });
+        const convertToMono = (buffer) => {
+            const mono = appState.audioContext.createBuffer(1, buffer.length, buffer.sampleRate);
+            const monoData = mono.getChannelData(0);
+            for (let i = 0; i < buffer.length; i++) {
+                let mixed = 0;
+                for (let j = 0; j < buffer.numberOfChannels; j++) { mixed += buffer.getChannelData(j)[i]; }
+                monoData[i] = mixed / buffer.numberOfChannels;
+            }
+            return mono;
+        };
+
+        // --- Coordinate Conversion ---
+        const samplesPerPixel = () => (appState.mainAudioBuffer.length / appState.view.zoom) / canvas.width;
+        const canvasXToSample = (x) => Math.floor(appState.view.startSample + (x * samplesPerPixel()));
+        const sampleToCanvasX = (sample) => (sample - appState.view.startSample) / samplesPerPixel();
+
+        // --- UI Updates ---
+        function updateAllVisuals() { drawWaveform(); updateInfoBar(); updateUndoRedoState(); updateScrollbar(); }
+        function updateInfoBar() {
+            if (!appState.mainAudioBuffer) return;
+            const duration = appState.mainAudioBuffer.duration.toFixed(2);
+            const selStart = (appState.selection.start !== null ? appState.selection.start / appState.mainAudioBuffer.sampleRate : 0).toFixed(2);
+            const selEnd = (appState.selection.end !== null ? appState.selection.end / appState.mainAudioBuffer.sampleRate : 0).toFixed(2);
+            infoBar.textContent = `Duration: ${duration}s | Selection: ${selStart}s - ${selEnd}s`;
+        }
+        function updatePlayButtonText() {
+            document.getElementById('play-btn').textContent = getActiveSelection().isFull ? 'Play' : 'Play Selection';
+        }
+        function updateScrollbar() {
+            if (!appState.mainAudioBuffer) return;
+            scrollbarContent.style.width = `${appState.view.zoom * 100}%`;
+            const scrollLeft = (appState.view.startSample / appState.mainAudioBuffer.length) * (appState.view.zoom * scrollbarContainer.clientWidth);
+            scrollbarContainer.scrollLeft = scrollLeft;
+        }
+
+        function drawWaveform() {
+            if (!appState.mainAudioBuffer) return;
+            canvas.width = canvas.parentElement.clientWidth; canvas.height = canvas.parentElement.clientHeight;
+            const data = appState.mainAudioBuffer.getChannelData(0);
+            const spp = samplesPerPixel();
+            const amp = canvas.height / 2;
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = '#3B82F6';
+
+            for (let i = 0; i < canvas.width; i++) {
+                const start = Math.floor(appState.view.startSample + (i * spp));
+                const end = Math.floor(start + spp);
+                let min = 1.0; let max = -1.0;
+                for (let j = start; j < end; j++) {
+                    const datum = data[j];
+                    if (datum < min) min = datum;
+                    if (datum > max) max = datum;
+                }
+                ctx.fillRect(i, (1 + min) * amp, 1, Math.max(1, (max - min) * amp));
+            }
+            
+            if (appState.selection.start !== null && appState.selection.end !== null) {
+                const startX = sampleToCanvasX(appState.selection.start);
+                const endX = sampleToCanvasX(appState.selection.end);
+                ctx.fillStyle = 'rgba(255, 0, 0, 0.3)';
+                ctx.fillRect(startX, 0, endX - startX, canvas.height);
+                // Draw handles
+                ctx.fillStyle = 'rgba(239, 68, 68, 0.8)'; // red-500
+                ctx.fillRect(startX - (appState.view.handleSize / 2), 0, appState.view.handleSize, canvas.height);
+                ctx.fillRect(endX - (appState.view.handleSize / 2), 0, appState.view.handleSize, canvas.height);
+            }
+        }
+        
+        // --- Mouse Interaction ---
+        canvas.addEventListener('mousedown', (e) => {
+            if (!appState.mainAudioBuffer) return;
+            appState.interaction.isDragging = true;
+            const x = e.offsetX;
+            const startX = sampleToCanvasX(appState.selection.start);
+            const endX = sampleToCanvasX(appState.selection.end);
+            
+            if (Math.abs(x - startX) < appState.view.handleSize) appState.interaction.dragMode = 'resizeStart';
+            else if (Math.abs(x - endX) < appState.view.handleSize) appState.interaction.dragMode = 'resizeEnd';
+            else {
+                appState.interaction.dragMode = 'select';
+                appState.selection.start = canvasXToSample(x);
+                appState.selection.end = appState.selection.start;
+            }
+            updateAllVisuals();
+        });
+        
+        canvas.addEventListener('mousemove', (e) => {
+            const x = e.offsetX;
+            // Update cursor style on hover
+            const startX = sampleToCanvasX(appState.selection.start);
+            const endX = sampleToCanvasX(appState.selection.end);
+            if (Math.abs(x - startX) < appState.view.handleSize || Math.abs(x - endX) < appState.view.handleSize) {
+                canvas.style.cursor = 'ew-resize';
+            } else {
+                canvas.style.cursor = 'text';
+            }
+
+            if (!appState.interaction.isDragging) return;
+            const currentSample = canvasXToSample(x);
+            switch (appState.interaction.dragMode) {
+                case 'resizeStart': appState.selection.start = currentSample; break;
+                case 'resizeEnd': appState.selection.end = currentSample; break;
+                case 'select': appState.selection.end = currentSample; break;
+            }
+            updateAllVisuals();
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (!appState.interaction.isDragging) return;
+            appState.interaction.isDragging = false;
+            appState.interaction.dragMode = 'none';
+            if (appState.selection.start > appState.selection.end) {
+                [appState.selection.start, appState.selection.end] = [appState.selection.end, appState.selection.start];
+            }
+            updateAllVisuals();
+            updatePlayButtonText();
+        });
+        
+        window.addEventListener('resize', updateAllVisuals);
+
+        canvas.addEventListener('click', (e) => {
+            if (!appState.mainAudioBuffer || appState.interaction.dragMode !== 'none') return;
+            const wasPlaying = appState.playback.isPlaying;
+            if (wasPlaying) stopAudio(); 
+            appState.playback.startOffset = canvasXToSample(e.offsetX);
+            updatePlayhead(); // Show static playhead
+            if (wasPlaying) playAudio(); 
+        });
+
+        // --- Zoom and Pan ---
+        document.getElementById('zoom-in-btn').addEventListener('click', () => { appState.view.zoom *= 1.5; updateAllVisuals(); });
+        document.getElementById('zoom-out-btn').addEventListener('click', () => { appState.view.zoom = Math.max(1, appState.view.zoom / 1.5); updateAllVisuals(); });
+        document.getElementById('zoom-fit-btn').addEventListener('click', () => { appState.view.zoom = 1; appState.view.startSample = 0; updateAllVisuals(); });
+        scrollbarContainer.addEventListener('scroll', () => {
+            if (!appState.mainAudioBuffer) return;
+            const scrollPercentage = scrollbarContainer.scrollLeft / (scrollbarContainer.scrollWidth - scrollbarContainer.clientWidth);
+            appState.view.startSample = Math.floor(scrollPercentage * (appState.mainAudioBuffer.length - (appState.mainAudioBuffer.length / appState.view.zoom)));
+            drawWaveform();
+        });
+        
+        function clearSelection() {
+            appState.selection.start = null; appState.selection.end = null;
+            updateAllVisuals(); updatePlayButtonText();
+        }
+
+        function getActiveSelection() {
+            const { start, end } = appState.selection;
+            if (start === null || end === null || start === end) return { start: 0, end: appState.mainAudioBuffer.length, isFull: true };
+            return { start, end, isFull: false };
+        }
+
+        // --- Editing Logic ---
+        document.getElementById('edit-toolbar').addEventListener('click', async (e) => {
+            if (!e.target.matches('.edit-btn')) return; const action = e.target.dataset.action;
+            if (getActiveSelection().isFull && !['paste', 'clear-selection', 'undo', 'redo'].includes(action)) {
+                await alertModal.show("Action Required", "Please make a selection first."); return;
+            }
+            let modified = true;
+            switch(action) {
+                case 'undo': undo(); modified = false; break; case 'redo': redo(); modified = false; break;
+                case 'cut': copySelection(); deleteSelection(); break; case 'copy': copySelection(); modified = false; break;
+                case 'paste': pasteSelection(); break; case 'delete': deleteSelection(); break;
+                case 'split': await splitAudio(); break; case 'clear-selection': clearSelection(); modified = false; break;
+            }
+            if (modified) { saveState(); updateAllVisuals(); }
+        });
+        
+        function copySelection() {
+            const { start, end } = getActiveSelection(); const length = end - start; if (length <= 0) return;
+            appState.clipboardBuffer = appState.audioContext.createBuffer(1, length, appState.mainAudioBuffer.sampleRate);
+            appState.mainAudioBuffer.copyFromChannel(appState.clipboardBuffer.getChannelData(0), 0, start);
+            alertModal.show("Success", "Selection copied.");
+        }
+        function deleteSelection() {
+            const { start, end } = getActiveSelection(); const length = end - start; if (length <= 0) return;
+            const remainingLength = appState.mainAudioBuffer.length - length;
+            const newBuffer = appState.audioContext.createBuffer(1, remainingLength, appState.mainAudioBuffer.sampleRate);
+            newBuffer.copyToChannel(appState.mainAudioBuffer.getChannelData(0).subarray(0, start), 0, 0);
+            newBuffer.copyToChannel(appState.mainAudioBuffer.getChannelData(0).subarray(end), 0, start);
+            appState.mainAudioBuffer = newBuffer; clearSelection();
+        }
+        function pasteSelection() {
+            if (!appState.clipboardBuffer) { alertModal.show("Info", "Clipboard is empty."); return; }
+            const pasteAt = appState.selection.start !== null ? appState.selection.start : 0;
+            const newBuffer = appState.audioContext.createBuffer(1, appState.mainAudioBuffer.length + appState.clipboardBuffer.length, appState.mainAudioBuffer.sampleRate);
+            newBuffer.copyToChannel(appState.mainAudioBuffer.getChannelData(0).subarray(0, pasteAt), 0, 0);
+            newBuffer.copyToChannel(appState.clipboardBuffer.getChannelData(0), 0, pasteAt);
+            newBuffer.copyToChannel(appState.mainAudioBuffer.getChannelData(0).subarray(pasteAt), 0, pasteAt + appState.clipboardBuffer.length);
+            appState.mainAudioBuffer = newBuffer;
+        }
+        async function splitAudio() {
+             const { start } = getActiveSelection();
+             if (start === 0 || start >= appState.mainAudioBuffer.length) { await alertModal.show("Warning", "Cannot split at the beginning or end."); return; }
+             if (await confirmModal.show("Confirm Split", `This will keep the first part. Proceed?`)) {
+                const newBuffer = appState.audioContext.createBuffer(1, start, appState.mainAudioBuffer.sampleRate);
+                appState.mainAudioBuffer.copyFromChannel(newBuffer.getChannelData(0), 0, 0);
+                appState.mainAudioBuffer = newBuffer; clearSelection();
+             }
+        }
+        
+        // --- Playback Logic ---
+        const volumeSlider = document.getElementById('volume-slider');
+        appState.playback.gainNode = appState.audioContext.createGain();
+        appState.playback.gainNode.connect(appState.audioContext.destination);
+        volumeSlider.addEventListener('input', (e) => { appState.playback.gainNode.gain.value = e.target.value; });
+
+        function playAudio() {
+            if (appState.playback.isPlaying) return;
+            const selection = getActiveSelection();
+            let startPositionInSamples = appState.playback.startOffset;
+            if (startPositionInSamples < selection.start || startPositionInSamples >= selection.end) { startPositionInSamples = selection.start; }
+            const startPositionInSeconds = startPositionInSamples / appState.mainAudioBuffer.sampleRate;
+
+            appState.playback.source = appState.audioContext.createBufferSource();
+            appState.playback.source.buffer = appState.mainAudioBuffer;
+            appState.playback.source.connect(appState.playback.gainNode);
+            
+            if (!selection.isFull) {
+                appState.playback.source.loop = true;
+                appState.playback.source.loopStart = selection.start / appState.mainAudioBuffer.sampleRate;
+                appState.playback.source.loopEnd = selection.end / appState.mainAudioBuffer.sampleRate;
+            }
+
+            appState.playback.source.start(0, startPositionInSeconds);
+            appState.playback.isPlaying = true;
+            appState.playback.startTime = appState.audioContext.currentTime - startPositionInSeconds;
+            appState.playback.source.onended = () => { if (appState.playback.isPlaying) stopAudio(); };
+            animatePlayhead();
+        }
+
+        function pauseAudio() {
+            if (!appState.playback.isPlaying) return;
+            appState.playback.source.stop(); appState.playback.isPlaying = false;
+            const elapsedSeconds = appState.audioContext.currentTime - appState.playback.startTime;
+            appState.playback.startOffset = Math.floor(elapsedSeconds * appState.mainAudioBuffer.sampleRate);
+            cancelAnimationFrame(appState.playback.animationFrame);
+        }
+
+        function stopAudio() {
+            if (appState.playback.source) { appState.playback.source.onended = null; if (appState.playback.isPlaying) appState.playback.source.stop(); }
+            appState.playback.isPlaying = false; cancelAnimationFrame(appState.playback.animationFrame);
+            const selection = getActiveSelection();
+            appState.playback.startOffset = selection.isFull ? 0 : selection.start;
+            updatePlayhead();
+        }
+
+        function animatePlayhead() {
+            if (appState.playback.isPlaying) {
+                updatePlayhead();
+                appState.playback.animationFrame = requestAnimationFrame(animatePlayhead);
+            }
+        }
+
+        function updatePlayhead() {
+            let currentSample;
+            if(appState.playback.isPlaying) {
+                const elapsedSeconds = appState.audioContext.currentTime - appState.playback.startTime;
+                currentSample = Math.floor(elapsedSeconds * appState.mainAudioBuffer.sampleRate);
+            } else {
+                currentSample = appState.playback.startOffset;
+            }
+            
+            const x = sampleToCanvasX(currentSample);
+            if (x >= 0 && x < canvas.width) {
+                 playhead.style.left = `${x}px`;
+                 playhead.style.display = 'block';
+            } else {
+                 playhead.style.display = 'none';
+            }
+        }
+        
+        document.getElementById('play-btn').addEventListener('click', playAudio);
+        document.getElementById('pause-btn').addEventListener('click', pauseAudio);
+        document.getElementById('stop-btn').addEventListener('click', stopAudio);
+
+        // --- Effects Logic ---
+        async function applyEffect(effectFunction, ...args) {
+            loadingSpinner.classList.remove('hidden'); const { start, end } = getActiveSelection();
+            const segmentToProcess = appState.audioContext.createBuffer(1, end - start, appState.mainAudioBuffer.sampleRate);
+            appState.mainAudioBuffer.copyFromChannel(segmentToProcess.getChannelData(0), 0, start);
+            try {
+                const processedSegment = await effectFunction(segmentToProcess, ...args);
+                appState.mainAudioBuffer.copyToChannel(processedSegment.getChannelData(0), 0, start);
+                saveState(); updateAllVisuals();
+            } catch (e) { await alertModal.show('Error', `Error applying effect: ${e.message}`); } 
+            finally { loadingSpinner.classList.add('hidden'); }
+        }
+        async function applyEQ(buffer, gains) {
+            const bands = [100, 300, 800, 2000, 5000, 10000];
+            const offlineCtx = new OfflineAudioContext(1, buffer.length, buffer.sampleRate);
+            const source = offlineCtx.createBufferSource(); source.buffer = buffer;
+            const filters = bands.map((freq, i) => {
+                const filter = offlineCtx.createBiquadFilter();
+                filter.type = (i === 0) ? 'lowshelf' : (i === bands.length - 1) ? 'highshelf' : 'peaking';
+                filter.frequency.value = freq; filter.gain.value = gains[i]; return filter;
+            });
+            source.connect(filters[0]);
+            for (let i = 0; i < filters.length - 1; i++) { filters[i].connect(filters[i + 1]); }
+            filters[filters.length - 1].connect(offlineCtx.destination);
+            source.start(0); return await offlineCtx.startRendering();
+        }
+        async function applyReverb(buffer, decay, wetDry) {
+            const offlineCtx = new OfflineAudioContext(1, buffer.length, buffer.sampleRate);
+            const source = offlineCtx.createBufferSource(); source.buffer = buffer;
+            const convolver = offlineCtx.createConvolver(); convolver.buffer = createImpulseResponse(decay, offlineCtx.sampleRate);
+            const dryNode = offlineCtx.createGain(); dryNode.gain.value = 1 - wetDry;
+            const wetNode = offlineCtx.createGain(); wetNode.gain.value = wetDry;
+            source.connect(dryNode); dryNode.connect(offlineCtx.destination);
+            source.connect(convolver); convolver.connect(wetNode); wetNode.connect(offlineCtx.destination);
+            source.start(0); return await offlineCtx.startRendering();
+        }
+        function createImpulseResponse(duration, sampleRate) {
+            const length = sampleRate * duration; const impulse = appState.audioContext.createBuffer(2, length, sampleRate);
+            for(let chan = 0; chan < 2; chan++) {
+                const channelData = impulse.getChannelData(chan);
+                for (let i = 0; i < length; i++) { channelData[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 2.5); }
+            }
+            return impulse;
+        }
+        async function applyFlanger(buffer, rate, depth, feedback, wetDry) {
+            const offlineCtx = new OfflineAudioContext(1, buffer.length, buffer.sampleRate);
+            const source = offlineCtx.createBufferSource(); source.buffer = buffer;
+            const delayNode = offlineCtx.createDelay(0.02); delayNode.delayTime.value = depth / 1000;
+            const feedbackNode = offlineCtx.createGain(); feedbackNode.gain.value = feedback;
+            const lfo = offlineCtx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = rate;
+            const lfoGain = offlineCtx.createGain(); lfoGain.gain.value = (depth / 1000) * 0.5;
+            const dryNode = offlineCtx.createGain(); dryNode.gain.value = 1 - wetDry;
+            const wetNode = offlineCtx.createGain(); wetNode.gain.value = wetDry;
+            lfo.connect(lfoGain); lfoGain.connect(delayNode.delayTime);
+            source.connect(dryNode); dryNode.connect(offlineCtx.destination);
+            source.connect(delayNode); delayNode.connect(wetNode);
+            delayNode.connect(feedbackNode); feedbackNode.connect(delayNode);
+            wetNode.connect(offlineCtx.destination);
+            lfo.start(0); source.start(0); return await offlineCtx.startRendering();
+        }
+         async function applyChorus(buffer, rate, depth, mix) {
+            const offlineCtx = new OfflineAudioContext(1, buffer.length, buffer.sampleRate);
+            const source = offlineCtx.createBufferSource(); source.buffer = buffer;
+            const delayNode = offlineCtx.createDelay(1); 
+            delayNode.delayTime.value = (depth / 1000);
+            const dryNode = offlineCtx.createGain(); dryNode.gain.value = 1 - mix;
+            const wetNode = offlineCtx.createGain(); wetNode.gain.value = mix;
+            const lfo = offlineCtx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = rate;
+            const lfoGain = offlineCtx.createGain(); lfoGain.gain.value = (depth / 1000) * 0.7;
+            lfo.connect(lfoGain); lfoGain.connect(delayNode.delayTime);
+            source.connect(dryNode); dryNode.connect(offlineCtx.destination);
+            source.connect(delayNode); delayNode.connect(wetNode); wetNode.connect(offlineCtx.destination);
+            lfo.start(0); source.start(0); return await offlineCtx.startRendering();
+        }
+        function getScaleFrequencies(rootNote, scaleType) {
+            const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+            const scaleIntervals = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10] };
+            const rootIndex = noteNames.indexOf(rootNote);
+            const intervals = scaleIntervals[scaleType];
+            let scaleFrequencies = [];
+            for (let octave = 2; octave < 6; octave++) {
+                intervals.forEach(interval => {
+                    const noteIndex = (rootIndex + interval) % 12;
+                    const freq = 440 * Math.pow(2, ((octave * 12 + noteIndex) - 57) / 12);
+                    scaleFrequencies.push(freq);
+                });
+            }
+            return scaleFrequencies;
+        }
+        async function applyAutotune(buffer, key, scale, speed, mix) {
+            const offlineCtx = new OfflineAudioContext(1, buffer.length, buffer.sampleRate);
+            const source = offlineCtx.createBufferSource(); source.buffer = buffer;
+            const dryNode = offlineCtx.createGain(); dryNode.gain.value = 1 - mix;
+            const wetGain = offlineCtx.createGain();
+            const modulator = offlineCtx.createOscillator();
+            const scaleFreqs = getScaleFrequencies(key, scale);
+            modulator.frequency.value = scaleFreqs[0] || 261.63; // Default to C4
+            const lfo = offlineCtx.createOscillator(); lfo.frequency.value = speed;
+            const lfoGain = offlineCtx.createGain(); lfoGain.gain.value = 5;
+            lfo.connect(lfoGain); lfoGain.connect(modulator.frequency);
+            source.connect(dryNode); dryNode.connect(offlineCtx.destination);
+            source.connect(wetGain); modulator.connect(wetGain.gain); wetGain.connect(offlineCtx.destination);
+            lfo.start(0); modulator.start(0); source.start(0);
+            return await offlineCtx.startRendering();
+        }
+
+        // --- Modal & Effects Setup ---
+        function setupModal(modalId, openBtnId, applyCallback, onOpenCallback) {
+            const modal = document.getElementById(modalId);
+            document.getElementById(openBtnId).addEventListener('click', () => {
+                if(onOpenCallback) onOpenCallback();
+                modal.classList.add('is-open')
+            });
+            modal.querySelector('.modal-cancel').addEventListener('click', () => modal.classList.remove('is-open'));
+            modal.querySelector('.modal-apply').addEventListener('click', () => { applyCallback(); modal.classList.remove('is-open'); });
+        }
+
+        // --- EQ Modal ---
+        const eqContainer = document.querySelector('#eq-modal .grid');
+        const eqPresetSelect = document.getElementById('eq-preset');
+        const bands = ["100Hz", "300Hz", "800Hz", "2kHz", "5kHz", "10kHz"];
+        const eqPresets = {
+            "default": {name: "Default", values: [0, 0, 0, 0, 0, 0]},
+            "bass-boost": {name: "Bass Boost", values: [6, 3, 1, 0, 0, 0]},
+            "treble-boost": {name: "Treble Boost", values: [0, 0, 0, 1, 3, 6]},
+            "vocal-cut": {name: "Vocal Cut", values: [2, 1, -4, -4, 1, 2]},
+            "clarity": {name: "Clarity", values: [-2, -1, 1, 3, 4, 3]}
+        };
+        let eqSliders = [];
+        Object.keys(eqPresets).forEach(key => {
+            eqPresetSelect.add(new Option(eqPresets[key].name, key));
+        });
+        bands.forEach((band, i) => {
+            const div = document.createElement('div');
+            const label = document.createElement('label'); label.textContent = band; label.className = "block mb-2 font-semibold";
+            const valueDisplay = document.createElement('span'); valueDisplay.textContent = "0.0dB"; valueDisplay.className = "block text-sm text-gray-600 mb-2";
+            const slider = document.createElement('input'); slider.type = 'range'; slider.min = -12; slider.max = 12; slider.step = 0.1; slider.value = 0; slider.className = "w-20 h-40 transform -rotate-90";
+            slider.addEventListener('input', () => valueDisplay.textContent = `${parseFloat(slider.value).toFixed(1)}dB`);
+            eqSliders.push({slider, valueDisplay});
+            div.append(label, valueDisplay, slider); eqContainer.appendChild(div);
+        });
+        eqPresetSelect.addEventListener('change', (e) => {
+            const presetValues = eqPresets[e.target.value].values;
+            presetValues.forEach((val, i) => {
+                eqSliders[i].slider.value = val;
+                eqSliders[i].valueDisplay.textContent = `${val.toFixed(1)}dB`;
+            });
+        });
+        setupModal('eq-modal', 'eq-btn', () => { applyEffect(applyEQ, eqSliders.map(s => parseFloat(s.slider.value))); });
+
+        // --- Reverb Modal ---
+        const reverbDecaySlider = document.getElementById('reverb-decay');
+        const reverbDecayValue = document.getElementById('reverb-decay-value');
+        const reverbWetDrySlider = document.getElementById('reverb-wet-dry');
+        const reverbWetDryValue = document.getElementById('reverb-wet-dry-value');
+        reverbDecaySlider.addEventListener('input', () => reverbDecayValue.textContent = parseFloat(reverbDecaySlider.value).toFixed(1));
+        reverbWetDrySlider.addEventListener('input', () => reverbWetDryValue.textContent = parseFloat(reverbWetDrySlider.value).toFixed(2));
+        document.getElementById('reverb-preset').addEventListener('change', (e) => {
+            const presets = { "small-room": {d:1.5,w:0.3}, "hall": {d:4,w:0.5}, "cavern": {d:8,w:0.7}, "blur-pink": {d:3.5, w:0.8}, "church": {d:6, w:0.6}, "plate": {d:2, w:0.4} };
+            const p = presets[e.target.value];
+            if(p){ 
+                reverbDecaySlider.value = p.d; reverbDecayValue.textContent = p.d.toFixed(1);
+                reverbWetDrySlider.value = p.w; reverbWetDryValue.textContent = p.w.toFixed(2);
+            }
+        });
+        setupModal('reverb-modal', 'reverb-btn', () => { applyEffect(applyReverb, parseFloat(reverbDecaySlider.value), parseFloat(reverbWetDrySlider.value)); });
+
+        // --- Flanger Modal ---
+        const flangerSliders = {
+            rate: {el: document.getElementById('flanger-rate'), val: document.getElementById('flanger-rate-value'), fix: 1},
+            depth: {el: document.getElementById('flanger-depth'), val: document.getElementById('flanger-depth-value'), fix: 1},
+            feedback: {el: document.getElementById('flanger-feedback'), val: document.getElementById('flanger-feedback-value'), fix: 2},
+            wetDry: {el: document.getElementById('flanger-wet-dry'), val: document.getElementById('flanger-wet-dry-value'), fix: 2}
+        };
+        Object.values(flangerSliders).forEach(s => s.el.addEventListener('input', () => s.val.textContent = parseFloat(s.el.value).toFixed(s.fix)));
+        const flangerPresetSelect = document.getElementById('flanger-preset');
+        const flangerPresets = {
+            "default": { name: "Default", values: { rate: 0.5, depth: 3.0, feedback: 0.5, wetDry: 0.5 } },
+            "jet-plane": { name: "Jet Plane", values: { rate: 0.2, depth: 8.0, feedback: 0.85, wetDry: 0.7 } },
+            "underwater": { name: "Underwater", values: { rate: 1.5, depth: 5.0, feedback: 0.3, wetDry: 0.9 } },
+            "chorusy": { name: "Chorusy", values: { rate: 0.8, depth: 6.0, feedback: 0.1, wetDry: 1.0 } }
+        };
+        Object.keys(flangerPresets).forEach(key => {
+            flangerPresetSelect.add(new Option(flangerPresets[key].name, key));
+        });
+        flangerPresetSelect.addEventListener('change', (e) => {
+            const presetValues = flangerPresets[e.target.value].values;
+            for (const [key, sliderObj] of Object.entries(flangerSliders)) {
+                sliderObj.el.value = presetValues[key];
+                sliderObj.val.textContent = presetValues[key].toFixed(sliderObj.fix);
+            }
+        });
+        setupModal('flanger-modal', 'flanger-btn', () => { 
+            applyEffect(applyFlanger, 
+                parseFloat(flangerSliders.rate.el.value), parseFloat(flangerSliders.depth.el.value), 
+                parseFloat(flangerSliders.feedback.el.value), parseFloat(flangerSliders.wetDry.el.value)
+            );
+        });
+
+        // --- Chorus Modal ---
+        const chorusSliders = {
+            rate: {el: document.getElementById('chorus-rate'), val: document.getElementById('chorus-rate-value'), fix: 1},
+            depth: {el: document.getElementById('chorus-depth'), val: document.getElementById('chorus-depth-value'), fix: 1},
+            mix: {el: document.getElementById('chorus-mix'), val: document.getElementById('chorus-mix-value'), fix: 2},
+        };
+        Object.values(chorusSliders).forEach(s => s.el.addEventListener('input', () => s.val.textContent = parseFloat(s.el.value).toFixed(s.fix)));
+        const chorusPresetSelect = document.getElementById('chorus-preset');
+        const chorusPresets = {
+            "default": { name: "Default", values: { rate: 1.5, depth: 4.0, mix: 0.5 } },
+            "subtle": { name: "Subtle", values: { rate: 0.8, depth: 2.0, mix: 0.35 } },
+            "rich": { name: "Rich", values: { rate: 2.0, depth: 8.0, mix: 0.6 } },
+            "shimmer": { name: "Shimmer", values: { rate: 4.0, depth: 1.5, mix: 0.7 } },
+        };
+         Object.keys(chorusPresets).forEach(key => {
+            chorusPresetSelect.add(new Option(chorusPresets[key].name, key));
+        });
+        chorusPresetSelect.addEventListener('change', (e) => {
+            const presetValues = chorusPresets[e.target.value].values;
+            for (const [key, sliderObj] of Object.entries(chorusSliders)) {
+                sliderObj.el.value = presetValues[key];
+                sliderObj.val.textContent = presetValues[key].toFixed(sliderObj.fix);
+            }
+        });
+        setupModal('chorus-modal', 'chorus-btn', () => { 
+            applyEffect(applyChorus, 
+                parseFloat(chorusSliders.rate.el.value), parseFloat(chorusSliders.depth.el.value), 
+                parseFloat(chorusSliders.mix.el.value)
+            );
+        });
+
+        // --- Autotune Modal ---
+        const autotuneKeySelect = document.getElementById('autotune-key');
+        ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'].forEach(key => {
+             autotuneKeySelect.add(new Option(key, key));
+        });
+        const autotuneSliders = {
+            speed: {el: document.getElementById('autotune-speed'), val: document.getElementById('autotune-speed-value'), fix: 1},
+            mix: {el: document.getElementById('autotune-mix'), val: document.getElementById('autotune-mix-value'), fix: 2},
+        };
+        Object.values(autotuneSliders).forEach(s => s.el.addEventListener('input', () => s.val.textContent = parseFloat(s.el.value).toFixed(s.fix)));
+        setupModal('autotune-modal', 'autotune-btn', () => {
+            applyEffect(applyAutotune,
+                document.getElementById('autotune-key').value,
+                document.getElementById('autotune-scale').value,
+                parseFloat(autotuneSliders.speed.el.value),
+                parseFloat(autotuneSliders.mix.el.value)
+            );
+        });
+        
+        // --- Audio Export ---
+        exportBtn.addEventListener('click', () => {
+            if (!appState.mainAudioBuffer) return;
+            const wavBlob = bufferToWave(appState.mainAudioBuffer);
+            const url = URL.createObjectURL(wavBlob);
+            const a = document.createElement('a'); a.href = url; a.download = 'edited_audio.wav';
+            a.click(); URL.revokeObjectURL(url);
+        });
+        function bufferToWave(abuffer) {
+            let numOfChan = abuffer.numberOfChannels, len = abuffer.length * numOfChan * 2 + 44,
+                buf = new ArrayBuffer(len), view = new DataView(buf), channels = [], i, sample, offset = 0, pos = 0;
+            const setUint16 = d => { view.setUint16(pos, d, true); pos += 2; };
+            const setUint32 = d => { view.setUint32(pos, d, true); pos += 4; };
+            setUint32(0x46464952); setUint32(len - 8); setUint32(0x45564157);
+            setUint32(0x20746d66); setUint32(16); setUint16(1); setUint16(numOfChan);
+            setUint32(abuffer.sampleRate); setUint32(abuffer.sampleRate * 2 * numOfChan);
+            setUint16(numOfChan * 2); setUint16(16); setUint32(0x61746164); setUint32(len - pos - 4);
+            for (i = 0; i < abuffer.numberOfChannels; i++) channels.push(abuffer.getChannelData(i));
+            while (pos < len) {
+                for (i = 0; i < numOfChan; i++) {
+                    sample = Math.max(-1, Math.min(1, channels[i][offset]));
+                    sample = (0.5 + sample < 0 ? sample * 32768 : sample * 32767) | 0;
+                    view.setInt16(pos, sample, true); pos += 2;
+                }
+                offset++;
+            }
+            return new Blob([view], { type: 'audio/wav' });
+        }
+    });
+    </script>
+</body>
+</html>
+
